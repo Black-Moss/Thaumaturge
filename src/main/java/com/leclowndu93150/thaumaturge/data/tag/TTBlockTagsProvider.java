@@ -30,6 +30,7 @@ public final class TTBlockTagsProvider extends BlockTagsProvider {
 
     @Override
     protected void addTags(HolderLookup.Provider lookupProvider) {
+        tag(Tags.Blocks.GLASS_BLOCKS).add(TTBlocks.WARDED_GLASS.get());
         tag(TTBlockTags.CONNECTED_ELDRITCH_STONE)
                 .add(TTBlocks.ELDRITCH_STONE.get())
                 .add(TTBlocks.ELDRITCH_STONE_INERT.get())
@@ -376,7 +377,9 @@ public final class TTBlockTagsProvider extends BlockTagsProvider {
         tag(BlockTags.SAPLINGS).add(TTBlocks.SAPLING_GREATWOOD.get()).add(TTBlocks.SAPLING_SILVERWOOD.get());
 
         tag(TTBlockTags.PLANKS_GREATWOOD).add(TTBlocks.PLANK_GREATWOOD.get());
-        tag(TTBlockTags.PLANKS_SILVERWOOD).add(TTBlocks.PLANK_SILVERWOOD.get());
+        tag(TTBlockTags.PLANKS_SILVERWOOD)
+                .add(TTBlocks.PLANK_SILVERWOOD.get())
+                .add(TTBlocks.PLANK_SILVERWOOD_CHISELED.get());
         tag(TTBlockTags.PLANKS).addTags(TTBlockTags.PLANKS_GREATWOOD, TTBlockTags.PLANKS_SILVERWOOD);
         tag(BlockTags.PLANKS).addTags(TTBlockTags.PLANKS_GREATWOOD, TTBlockTags.PLANKS_SILVERWOOD);
 

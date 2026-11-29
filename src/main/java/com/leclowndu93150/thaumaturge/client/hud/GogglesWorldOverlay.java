@@ -10,9 +10,11 @@ import com.leclowndu93150.thaumaturge.api.essentia.IAspectQuery;
 import com.leclowndu93150.thaumaturge.api.items.GogglesAccess;
 import com.leclowndu93150.thaumaturge.client.render.aspect.AspectTagWorldRenderer;
 import com.leclowndu93150.thaumaturge.content.aura.BlockEntityRechargePedestal;
+import com.leclowndu93150.thaumaturge.content.aura.node.BlockEntityJarNode;
 import com.leclowndu93150.thaumaturge.content.aura.node.BlockEntityNode;
 import com.leclowndu93150.thaumaturge.content.essentia.jar.AbstractBlockEntityJar;
 import com.leclowndu93150.thaumaturge.content.essentia.reservoir.BlockEntityEssentiaReservoir;
+import com.leclowndu93150.thaumaturge.content.essentia.tube.BlockEntityTubeBuffer;
 import com.leclowndu93150.thaumaturge.content.infusion.BlockEntityInfusionMatrix;
 import com.leclowndu93150.thaumaturge.content.research.scan.ScanNode;
 import com.leclowndu93150.thaumaturge.registry.TTItems;
@@ -38,6 +40,7 @@ public final class GogglesWorldOverlay {
     private static final double TAG_SCALE_GROW_TICKS = 10.0D;
     private static final float SPACE_ABOVE_LIFT = 0.4F;
     private static final float JAR_READOUT_LIFT = 0.25F;
+    private static final float BUFFER_TOP_READOUT_LOWERING = 1.0F / 3.0F;
     private static final float TAG_ALPHA = 0.75F;
 
     private static @Nullable BlockPos lastTarget;
@@ -49,7 +52,8 @@ public final class GogglesWorldOverlay {
 
     @SubscribeEvent
     public static void onRender(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER) {
+        boolean beforeTranslucentBlocks = event.getStage() == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES;
+        if (!beforeTranslucentBlocks && event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -70,7 +74,8 @@ public final class GogglesWorldOverlay {
         }
         BlockPos pos = hit.getBlockPos();
         BlockEntity be = mc.level.getBlockEntity(pos);
-        if (be instanceof BlockEntityNode node
+        if (requiresNodeScan(be)
+                && be instanceof BlockEntityNode node
                 && !PlayerResearchAccess.of(mc.player).knows(ScanNode.researchKey(mc.level, pos))) {
             resetAnimation();
             return;
@@ -84,26 +89,45 @@ public final class GogglesWorldOverlay {
         double now = mc.level.getGameTime() + event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float scale = advanceAnimation(pos, now);
 
-        boolean spaceAbove = mc.level.getBlockState(pos.above()).isAir();
         boolean rechargePedestal = be instanceof BlockEntityRechargePedestal;
-        Direction dir = rechargePedestal || spaceAbove
-                ? Direction.UP
-                : mc.player.getDirection().getOpposite();
-        if (!spaceAbove && (be instanceof AbstractBlockEntityJar || be instanceof BlockEntityEssentiaReservoir)) {
-            dir = AspectReadoutPlacement.visibleSide(mc.level, pos, dir);
+        AspectReadoutPlacement.Placement placement = AspectReadoutPlacement.find(
+                mc.level,
+                pos,
+                mc.player.getDirection().getOpposite(),
+                true,
+                mc.gameRenderer.getMainCamera().getPosition());
+        if (placement == null) {
+            resetAnimation();
+            return;
         }
-        double y = pos.getY() + (rechargePedestal ? 1.1F : spaceAbove ? SPACE_ABOVE_LIFT : 0.0F);
+        if (placement.renderThroughGlass() != beforeTranslucentBlocks) {
+            return;
+        }
+        Direction dir = placement.side();
+        BlockPos diagonal = placement.diagonal();
+        double x = diagonal == null ? pos.getX() : diagonal.getX() + 0.5;
+        double y = diagonal == null
+                ? pos.getY()
+                        + (rechargePedestal && dir == Direction.UP
+                                ? 1.1F
+                                : dir == Direction.UP ? SPACE_ABOVE_LIFT : 0.0F)
+                : diagonal.getY();
+        y += AspectReadoutPlacement.topReadoutVerticalAdjustment(be, dir);
+        double z = diagonal == null ? pos.getZ() : diagonal.getZ() + 0.5;
         if (be instanceof AbstractBlockEntityJar && dir == Direction.UP) {
             y += JAR_READOUT_LIFT - scale * 2.0F;
+        }
+        if (be instanceof BlockEntityTubeBuffer && dir == Direction.UP) {
+            y -= BUFFER_TOP_READOUT_LOWERING;
         }
         drawTags(
                 event.getPoseStack(),
                 mc,
-                pos.getX(),
+                x,
                 y,
-                pos.getZ(),
+                z,
                 aspects,
-                dir,
+                diagonal == null ? dir : null,
                 scale,
                 readout.showAmounts(),
                 be instanceof AbstractBlockEntityJar ? scale * 0.4F : 0.0F,
@@ -112,11 +136,17 @@ public final class GogglesWorldOverlay {
     }
 
     static AspectReadout readAspects(Level level, @Nullable BlockEntity blockEntity, BlockPos pos, Direction side) {
+        if (blockEntity instanceof BlockEntityJarNode jarNode) {
+            return new AspectReadout(jarNode.getAspects(), true);
+        }
         if (blockEntity instanceof BlockEntityEssentiaReservoir reservoir) {
             return new AspectReadout(reservoir.contents(), true);
         }
         if (blockEntity instanceof AbstractBlockEntityJar jar) {
             return new AspectReadout(jar.getAspects(), true);
+        }
+        if (blockEntity instanceof BlockEntityTubeBuffer buffer) {
+            return new AspectReadout(buffer.heldAspects(), true);
         }
         if (blockEntity instanceof BlockEntityInfusionMatrix matrix) {
             return new AspectReadout(matrix.remainingEssentia(), true);
@@ -129,6 +159,10 @@ public final class GogglesWorldOverlay {
         return query == null
                 ? new AspectReadout(AspectList.EMPTY, false)
                 : new AspectReadout(query.queryAspects(), false);
+    }
+
+    static boolean requiresNodeScan(@Nullable BlockEntity blockEntity) {
+        return blockEntity instanceof BlockEntityNode && !(blockEntity instanceof BlockEntityJarNode);
     }
 
     static float advanceAnimation(BlockPos target, double now) {
